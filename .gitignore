@@ -1,0 +1,10 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+imported_scenes/
+MUJOCO_LOG.TXT
+*.log
+

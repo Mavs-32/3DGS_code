@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FOCI × Go2 · 交互式避障仿真</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div><span id="sceneBadge" class="badge">SCENE 65</span><h1>FOCI × Go2</h1><span class="subtitle">交互式避障仿真</span></div>
+    <div class="status"><span id="statusDot" class="dot"></span><span id="status">连接中…</span><span id="clock">0.0 s</span></div>
+  </header>
+  <main>
+    <section class="view-card">
+      <div class="section-head"><div><span class="eyebrow">01 · 场景视图</span><h2>扫描场景与机器狗</h2></div><span class="small">拖动旋转 · 滚轮缩放</span></div>
+      <div class="scene-wrap"><canvas id="scene"></canvas><div class="scene-hint">高斯中心点三维预览 · 初始路线为橙色 · 当前路线为蓝色</div></div>
+      <div class="legend"><span><i class="swatch orange"></i>初始路线</span><span><i class="swatch blue"></i>当前路线</span><span><i class="swatch green"></i>已走轨迹</span><span><i class="swatch red"></i>新增障碍</span></div>
+    </section>
+    <section class="side">
+      <div class="import-card">
+        <div class="section-head"><div><span class="eyebrow">00 · 导入场景</span><h2>3DGS PLY → 导航地图</h2></div></div>
+        <div class="import-fields">
+          <label>地面 Z<input id="floorZ" type="text" value="auto" title="auto 自动估计，或填写场景坐标高度"></label>
+          <label>障碍最低高度<input id="minHeight" type="number" value="0.25" min="0" max="5" step="0.05"></label>
+          <label>障碍最高高度<input id="maxHeight" type="number" value="1.5" min="0.1" max="5" step="0.1"></label>
+          <label>最小不透明度<input id="minOpacity" type="number" value="0.5" min="0.05" max="0.99" step="0.05"></label>
+          <label>体素尺寸<input id="voxelSize" type="number" value="0.1" min="0.05" max="0.5" step="0.05"></label>
+        </div>
+        <div class="import-actions"><input id="sceneFile" type="file" accept=".ply,.zip" hidden><button id="import3dgs">导入 Z-up 3DGS PLY / ZIP</button><button id="restoreScene">恢复示例场景</button></div>
+        <p id="importHint" class="helper">保留原始文件；高度筛选只生成导航障碍，不是地面语义识别。导入后请在地图上选起点和终点。</p>
+      </div>
+      <div id="mapCard" class="map-card">
+        <div class="section-head"><div><span class="eyebrow">02 · 编辑地图</span><h2>全场景地图与途经点</h2></div><span class="small">单位：场景坐标</span></div>
+        <div class="map-tools"><button id="fitMap">显示全图</button><button id="expandMap">放大地图</button><span>滚轮缩放 · Shift 拖动平移</span></div>
+        <div class="map-wrap"><canvas id="map"></canvas><div id="mapHint" class="map-hint">先选择起终点，或直接使用预设路线</div></div>
+        <div class="route-actions"><button id="chooseRoute">◎ 选择起点与终点</button><button id="restoreRoute">恢复原始 FOCI 路线</button></div>
+        <div class="route-actions"><button id="undoWaypoint">撤销上一个点</button><button id="commitRoute" class="primary">生成 FOCI 路线</button></div>
+        <div id="routeInfo" class="route-info">初始路线：FOCI 预设</div>
+        <div class="choice-row"><label><input type="radio" name="kind" value="static" checked><span>静态障碍</span></label><label><input type="radio" name="kind" value="moving"><span>移动障碍</span></label></div>
+        <div class="fields"><label>障碍半径<input id="radius" type="number" min="0.12" max="0.45" step="0.01" value="0.25"></label><label>移动速度<input id="speed" type="number" min="0.05" max="0.7" step="0.01" value="0.25"></label></div>
+        <p class="helper">规划：先点起点、终点，再继续点最多 3 个途经点，最后点“生成 FOCI 路线”。仅能在仿真开始前设置。地图滚轮缩放，Shift 或中键拖动平移。移动障碍采用两次点击。右键或 Esc 取消点选。</p>
+      </div>
+      <div class="control-card">
+        <div class="section-head"><div><span class="eyebrow">03 · 仿真控制</span><h2>实时闭环</h2></div></div>
+        <div class="buttons"><button id="start" class="primary">▶ 开始 / 继续</button><button id="pause">Ⅱ 暂停</button><button id="reset">↺ 重置位置</button><button id="clear">清空新增障碍</button></div>
+        <div class="metrics"><div><strong id="time">0.0 s</strong><span>仿真时间</span></div><div><strong id="replans">0</strong><span>重规划次数</span></div><div><strong id="obstacleCount">0</strong><span>障碍数量</span></div></div>
+        <div id="message" class="message">正在载入扫描数据与仿真状态…</div>
+        <div class="events-head">事件记录</div><div id="events" class="events">等待开始</div>
+      </div>
+    </section>
+  </main>
+  <footer>后台：MuJoCo Go2＋FOCI B 样条轨迹优化。预存、自选起终点及在线改路的最终轨迹均由 FOCI 输出，并经过碰撞检查；求解期间机器狗停车。移动障碍按短时位置快照加入 FOCI 地图。新增障碍的位置来自编辑器，不来自相机识别。点预览不等于完整 3DGS 渲染；场景单位尚未标定为米。</footer>
+  <script src="/app.js"></script>
+</body>
+</html>
