@@ -1,0 +1,352 @@
+--- a/configuration.py
++++ b/configuration.py
+@@ -18,14 +18,35 @@
+     data['decision']=decision
+     if 'local_policy' in data:
+         local=data['local_policy']
+-        if local['backend']!='temporal':
+-            raise ValueError('baseline requires a temporal local policy')
++        if local['backend'] not in ('temporal','straight'):
++            raise ValueError('unsupported local policy backend')
+         local['checkpoint']=str(NAVIGATION_POLICY)
+         if not (.3 <= local['lookahead_m'] <= 1.4 and .05 <= local['subgoal_refresh_m'] <= .5):
+             raise ValueError('invalid visual subgoal distance / refresh distance')
+         stopping_radius=local.get('stopping_radius_m',data['robot']['goal_radius_m'])
+         if not math.isfinite(stopping_radius) or stopping_radius<=0:
+             raise ValueError('positive finite stopping radius required')
++    options=data.get("replan")
++    if options is not None:
++        if not isinstance(options, dict) or data.get("local_policy", {}).get("backend") != "straight":
++            raise ValueError("replanning requires straight tracking and a replan object")
++        method = options.get("method", "foci")  # Preserve earlier FOCI configurations.
++        if method not in ("foci", "dijkstra"):
++            raise ValueError("unknown replanning method")
++        keys = {"jump_m", "lateral_m", "cooldown_s"}
++        if method == "foci":
++            keys.add("timeout_s")
++        if set(options) - {"method"} != keys or not all(
++                type(options[k]) in (float, int) and math.isfinite(options[k]) and options[k] > 0
++                for k in keys):
++            raise ValueError(f"{method} requires positive finite parameters {sorted(keys)}")
++    ekf=data.setdefault('ekf',{})
++    if not isinstance(ekf,dict) or set(ekf)-{'mode','reanchor'}:
++        raise ValueError('ekf accepts only mode and reanchor')
++    if ekf.setdefault('mode','original') not in ('original','tuned'):
++        raise ValueError('unsupported EKF mode')
++    if not isinstance(ekf.setdefault('reanchor',False),bool):
++        raise ValueError('ekf.reanchor must be boolean')
+     route_prior=data.get('gsnav',{}).get('route_action_prior')
+     if route_prior is not None and (set(route_prior)!={'horizon_s','weight'} or
+             not all(math.isfinite(value) and value>0 for value in route_prior.values())):
+--- a/navigator.py
++++ b/navigator.py
+@@ -18,12 +18,15 @@
+
+ class PoseTracker:
+     """SE(2) EKF: onboard odometry predicts, verified image poses correct."""
+-    def __init__(self,T_base_camera):
++    def __init__(self,T_base_camera,*,mode='original',reanchor=False):
+         self.T_base_camera=np.asarray(T_base_camera)
++        self.mode=mode
++        self.reanchor=reanchor
+         self.x=self.P=self.last_odometry=None
+         self.epoch=None
++        self.rejected_streak=0
+
+-    def reset(self):self.x=self.P=self.last_odometry=None
++    def reset(self):self.x=self.P=self.last_odometry=None;self.rejected_streak=0
+
+     def predict(self,T_odometry_base,epoch):
+         odom=np.asarray(T_odometry_base,float)
+@@ -37,7 +40,10 @@
+         self.x[2]=float(wrap(yaw+math.atan2(delta[1,0],delta[0,0])))
+         F=np.eye(3);F[0,2]=-s*dx-c*dy;F[1,2]=c*dx-s*dy
+         distance=math.hypot(dx,dy);angle=abs(math.atan2(delta[1,0],delta[0,0]))
+-        Q=np.diag([.03**2*distance+.001**2]*2+[.04**2*angle+.001**2])
++        if self.mode=='original':
++            Q=np.diag([.03**2*distance+.001**2]*2+[.04**2*angle+.001**2])
++        else:
++            Q=np.diag([.15**2*distance+.01**2]*2+[.08**2*angle+.02**2*distance+.005**2])
+         self.P=F@self.P@F.T+Q;self.last_odometry=odom.copy()
+         return self.x.copy()
+
+@@ -48,10 +54,13 @@
+         base=base@inverse(T_odometry_base)@self.last_odometry
+         return np.r_[base[:2,3],math.atan2(base[1,0],base[0,0])]
+
+-    @staticmethod
+-    def measurement_covariance(estimate):
+-        position_sigma=float(getattr(estimate,'position_sigma_m',.05))
+-        yaw_sigma=float(getattr(estimate,'yaw_sigma_rad',.04))
++    def measurement_covariance(self,estimate):
++        if self.mode=='original':
++            position_sigma=float(getattr(estimate,'position_sigma_m',.05))
++            yaw_sigma=float(getattr(estimate,'yaw_sigma_rad',.04))
++        else:
++            position_sigma=float(getattr(estimate,'position_sigma_m',.12))
++            yaw_sigma=float(getattr(estimate,'yaw_sigma_rad',.10))
+         return np.diag([position_sigma**2,position_sigma**2,yaw_sigma**2])
+
+     def correct(self,estimate,T_odometry_base,epoch):
+@@ -64,7 +73,15 @@
+         error=measurement-self.x;error[2]=float(wrap(error[2]))
+         S=self.P+R
+         # Standard 99% chi-square innovation test (3 degrees of freedom).
+-        if error@np.linalg.solve(S,error)>11.345:return False
++        if error@np.linalg.solve(S,error)>11.345:
++            if self.reanchor:
++                self.rejected_streak+=1
++                # Repeated rejections with enough inliers: re-anchor to break lock-out.
++                if self.rejected_streak>=3 and getattr(estimate,'inliers',0)>=25:
++                    self.x=measurement;self.P=R.copy();self.rejected_streak=0
++                    return True
++            return False
++        self.rejected_streak=0
+         gain=np.linalg.solve(S.T,self.P.T).T
+         self.x+=gain@error;self.x[2]=float(wrap(self.x[2]))
+         I=np.eye(3)-gain;self.P=I@self.P@I.T+gain@R@gain.T
+@@ -76,10 +93,10 @@
+
+
+ class ImageGoalNavigator:
+-    def __init__(self,prepared,T_base_camera,robot,decision=None):
++    def __init__(self,prepared,T_base_camera,robot,decision=None,tracker_options=None):
+         self.database=VisualDatabase(str(prepared)+'/views')
+         self.map=NavigationMap.load(str(prepared)+'/navigation.npz')
+-        self.tracker=PoseTracker(T_base_camera)
++        self.tracker=PoseTracker(T_base_camera,**(tracker_options or {}))
+         self.robot=robot
+         self.decision=decision or {'backend':'static'}
+         self.goal=self.follower=self.route=None
+--- a/rendering.py
++++ b/rendering.py
+@@ -11,6 +11,9 @@
+ @lru_cache(maxsize=1)
+ def load_rasterization():
+     """Load the pinned gsplat extension once, serializing cold builds across processes."""
++    if torch.backends.mps.is_available():
++        from gsplat import rasterization
++        return rasterization
+     import fcntl
+     from torch.utils.cpp_extension import _get_build_directory
+
+@@ -52,9 +55,13 @@
+
+
+ class GaussianRenderer:
+-    def __init__(self,gaussians,frame,*,device='cuda'):
+-        if device!='cuda' or not torch.cuda.is_available():
+-            raise RuntimeError('this renderer requires CUDA gsplat; no point-cloud rendering fallback')
++    def __init__(self,gaussians,frame,*,device='auto'):
++        if device == 'auto':
++            device = 'cuda' if torch.cuda.is_available() else 'mps' if torch.backends.mps.is_available() else 'cpu'
++        if device == 'cuda' and not torch.cuda.is_available():
++            raise RuntimeError('CUDA renderer requested but no CUDA device is available')
++        if device == 'mps' and not torch.backends.mps.is_available():
++            raise RuntimeError('Metal renderer requested but MPS is unavailable')
+         torch.set_num_threads(1)
+         self.frame,self.device,self.degree=frame,device,gaussians.sh_degree
+         arrays=gaussians.activated()
+@@ -68,7 +75,7 @@
+         Ks=torch.as_tensor(np.asarray(K)[None],device=self.device,dtype=torch.float32)
+         with torch.no_grad():
+             image,alpha,_=rasterization(self.means,self.quats,self.scales,self.opacities,self.colors,
+-                view,Ks,width,height,sh_degree=self.degree,packed=True,
++                view,Ks,width,height,sh_degree=self.degree,packed=self.device=='cuda',
+                 render_mode='RGB+ED',near_plane=.04/self.frame.scale_m,
+                 far_plane=60./self.frame.scale_m,radius_clip=.3)
+             rgb=(image[0,...,:3].clamp(0,1)*255).byte().cpu().numpy()
+--- a/gsnav/atlas.py
++++ b/gsnav/atlas.py
+@@ -149,8 +149,10 @@
+         estimate=self.localize(rgb,K)
+         if not self.refine_goal or isinstance(estimate,RenderPose):return estimate
+         try:
+-            return self.atlas.localize(rgb,K,prior=estimate.T_navigation_camera,
++            refined=self.atlas.localize(rgb,K,prior=estimate.T_navigation_camera,
+                 refinement_evaluations=self.atlas.config['gsnav']['localization']['refinement_evaluations'])
++            refined.inliers=int(getattr(estimate,'inliers',0))
++            return refined
+         except ValueError:
+             return estimate
+     def localize_frame(self,frame,*,prior=None):
+@@ -173,7 +175,10 @@
+                 if maximum is None:raise
+                 return self.atlas.localize(rgb,K,candidates=maximum,depth_m=depth_m,valid=valid)
+         if self.refine_sparse and (prior is None or self.refine_tracking):
+-            try:return self.atlas.localize(rgb,K,prior=estimate.T_navigation_camera)
++            try:
++                refined=self.atlas.localize(rgb,K,prior=estimate.T_navigation_camera)
++                refined.inliers=int(getattr(estimate,'inliers',0))
++                return refined
+             except ValueError:pass
+         return estimate
+
+--- a/gsnav/live_sim.py
++++ b/gsnav/live_sim.py
+@@ -35,7 +35,8 @@
+         task = self.scene.tasks(seed, case + 1)[case] if start is None or preset_goal else None
+         self.plant = Go2Plant(self.scene.map, task["start"] if start is None else start)
+         self.navigator = TemporalNavigator(self.config, self.scene.root, self.scene.renderer)
+-        self.navigator.policy.seed = config["gsnav"]["inference"]["seed"] + self.seed
++        if self.navigator.policy is not None:
++            self.navigator.policy.seed = config["gsnav"]["inference"]["seed"] + self.seed
+         self.control_period = 1. / config["rates"]["control_hz"]
+         self.sensor_interval = round(config["rates"]["control_hz"] / config["rates"]["sensor_hz"])
+         self.sensors = FieldSensors(self.scene.K, config["gsnav"]["sim2real"], self.seed)
+@@ -66,6 +67,8 @@
+         self.visual_counts = dict(accepted=0, no_match=0, rejected=0)
+         self.visual_issue = None
+         self.navigator.tracker.reset()
++        if self.navigator.replanner:
++            self.navigator.replanner.reset()
+         self.navigator.follower = self.navigator.route = self.navigator.goal = None
+         self.navigator.subgoal_rgb = None
+         self.step_index = 0
+@@ -78,6 +81,8 @@
+         self.goal_rgb = np.asarray(rgb, dtype=np.uint8)
+         self.goal_K = np.asarray(K, dtype=float)
+         self.goal_marker = marker
++        if self.navigator.replanner:
++            self.navigator.replanner.reset()
+         self.navigator.goal = self.navigator.route = self.navigator.follower = None
+         self.navigator.subgoal_rgb = None
+         self.status, self.reason = "ready", None
+@@ -174,8 +179,12 @@
+                     self.visual_issue = "图像未匹配"
+             if self.pending is not None and self.step_index >= self.pending[0]:
+                 _, frame, estimate = self.pending
+-                self.apply_visual(frame, estimate)
+                 self.pending = None
++                try:
++                    self.apply_visual(frame, estimate)
++                except ValueError as error:
++                    self.finish("failed", str(error))
++                    return
+             try:
+                 reference = self.navigator.reference()
+             except ValueError as error:
+@@ -211,8 +220,8 @@
+     if args.case < 0:
+         parser.error("case must be nonnegative")
+     config = load_config(args.config)
+-    if config["local_policy"]["backend"] != "temporal":
+-        parser.error("a temporal image-navigation checkpoint is required")
++    if config["local_policy"]["backend"] not in ("temporal", "straight"):
++        parser.error("unsupported local_policy backend")
+     if not args.headless:
+         # Tk catches KeyboardInterrupt raised inside callbacks. Let the OS
+         # interrupt this desktop process even during rendering or loading.
+@@ -244,7 +253,8 @@
+         print(json.dumps(dict(status=status, reason=reason, controller_status=session.status,
+             elapsed_s=session.step_index*session.control_period,
+             estimated_remaining_m=estimated, actual_remaining_m=actual, visual=session.visual_counts,
+-            contact=session.plant.contact, fallen=session.plant.fallen), ensure_ascii=False), flush=True)
++            contact=session.plant.contact, fallen=session.plant.fallen,
++            **({"replans": session.navigator.replan_events} if session.navigator.replanner else {})), ensure_ascii=False), flush=True)
+         return 0 if status == "reached" else 1
+     from .live_view import run
+     run(session, autostart=args.start)
+--- a/gsnav/model.py
++++ b/gsnav/model.py
+@@ -88,7 +88,9 @@
+
+ class TemporalPolicy:
+     input_names = ['RGBD_history', 'subgoal_RGB']
+-    def __init__(self, checkpoint, *, robot, camera, device='cuda', inference=None):
++    def __init__(self, checkpoint, *, robot, camera, device='auto', inference=None):
++        if device == 'auto':
++            device = 'cuda' if torch.cuda.is_available() else 'mps' if torch.backends.mps.is_available() else 'cpu'
+         self.path = Path(checkpoint); self.device = torch.device(device); self.robot = robot
+         self.inference=dict(inference or {})
+         self.selection=self.inference.get('selection','argmax')
+--- a/gsnav/navigator.py
++++ b/gsnav/navigator.py
+@@ -3,6 +3,7 @@
+ from types import SimpleNamespace
+ import numpy as np
+ from scipy.ndimage import label
++from ..control import RouteFollower
+ from ..navigator import ImageGoalNavigator
+ from .guide import VisualGuide
+ from .model import TemporalPolicy
+@@ -12,7 +13,8 @@
+ class TemporalNavigator(ImageGoalNavigator):
+     def __init__(self, config, scene_root, renderer):
+         from ..configuration import rig, intrinsics
+-        super().__init__(scene_root, rig(config), config['robot'], {'backend': 'static'})
++        super().__init__(scene_root, rig(config), config['robot'], {'backend': 'static'},
++                         tracker_options=config.get('ekf'))
+         self.config = config; self.renderer = renderer; self.K = intrinsics(config)
+         if config['gsnav'].get('localization',{}).get('gaussian_atlas',False):
+             from .atlas import GaussianAtlas,HybridDatabase
+@@ -24,12 +26,18 @@
+                 refine_goal=options.get('refine_goal',False))
+         self.guide = VisualGuide(self.map, config)
+         self.components,_=label(self.map.free)
+-        self.policy = TemporalPolicy(config['local_policy']['checkpoint'], robot=config['robot'],
+-                                      camera=config['camera'], device=config['local_policy']['device'],
+-                                      inference=config['gsnav'].get('inference'))
++        self.backend = config['local_policy']['backend']
++        self.policy = None if self.backend == 'straight' else TemporalPolicy(
++            config['local_policy']['checkpoint'], robot=config['robot'],
++            camera=config['camera'], device=config['local_policy']['device'],
++            inference=config['gsnav'].get('inference'))
+         from ..geometry import pose
+         cell=np.argwhere(self.map.free)[0];xy=self.map.world(cell);camera=config['camera']
+         self.renderer.render(pose(*xy,0.,z=camera['body_height_m'])@rig(config),self.K,camera['width'],camera['height'])
++        self.replanner = None
++        if config.get("replan"):
++            from .replan import Replanner
++            self.replanner = Replanner(config["replan"])
+         self.frame = None; self.subgoal_rgb = None
+         self.route_action_prior=config['gsnav'].get('route_action_prior')
+         self.turn_continuity=config['gsnav'].get('turn_continuity_log_weight',0.)
+@@ -48,10 +56,35 @@
+         if distances[nearest]>tolerance:raise ValueError('goal image has no reachable floor projection in current component')
+         if self.components[tuple(self.map.cells(self.goal.navigation_position_xy))]!=component:
+             self.goal=replace(self.goal,navigation_position_xy=points[nearest])
+-        self.route = self.guide.planner.path(self.tracker.x[:2], self.goal.navigation_position_xy)
+-        self.guide.reset(); self.policy.reset(); self.last_key = None
++        return self.install_route(self.guide.planner.path(self.tracker.x[:2], self.goal.navigation_position_xy))
++
++    @property
++    def replan_events(self):
++        return self.replanner.events if self.replanner else []
++
++    def apply_image_pose(self, frame, estimate):
++        previous = self.tracker.x.copy() if self.replanner and self.route is not None and self.tracker.x is not None else None
++        result = super().apply_image_pose(frame, estimate)
++        if previous is not None and result[1]:
++            self.replanner.correct(self, previous, frame.timestamp)
++        return result
++
++    def install_route(self, route):
++        self.route = route
++        self.guide.reset()
++        if self.policy is not None:
++            self.policy.reset()
++        self.last_key = None
+         self.last_command = np.zeros(2)
+-        self.follower = SimpleNamespace(completed=False)
++        if getattr(self,'backend','temporal') == 'straight':
++            self.follower = RouteFollower(
++                self.route,
++                maximum_speed=self.robot['maximum_speed'],
++                maximum_turn=self.robot['maximum_turn'],
++                goal_radius_m=self.stopping_radius,
++                lookahead_m=self.config['local_policy']['lookahead_m'])
++        else:
++            self.follower = SimpleNamespace(completed=False)
+         return self.route
+
+     def observe_rgbd(self, frame):
+@@ -62,6 +95,8 @@
+
+     def reference(self):
+         if self.frame is None or self.follower is None or self.tracker.x is None: return np.zeros(2)
++        if getattr(self,'backend','temporal') == 'straight':
++            return self.follower.reference(self.tracker.x)
+         stopping_radius=getattr(self,'stopping_radius',self.robot['goal_radius_m'])
+         if np.linalg.norm(self.tracker.x[:2]-self.goal.navigation_position_xy) <= stopping_radius:
+             self.follower.completed = True

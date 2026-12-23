@@ -1,0 +1,98 @@
+{
+  "4": {
+    "task": "0b8ea7b65ca2e53b",
+    "raw": 64,
+    "pairs": 63,
+    "no_match": 0,
+    "last_t": 35.86666666666667,
+    "status": "reached"
+  },
+  "6": {
+    "task": "963327871641c000",
+    "raw": 61,
+    "pairs": 60,
+    "no_match": 0,
+    "last_t": 34.166666666666664,
+    "status": "reached"
+  },
+  "8": {
+    "task": "452f5803d3b34975",
+    "raw": 55,
+    "pairs": 54,
+    "no_match": 0,
+    "last_t": 30.766666666666666,
+    "status": "reached"
+  },
+  "10": {
+    "task": "6e6a11d7535f0f43",
+    "raw": 69,
+    "pairs": 68,
+    "no_match": 1,
+    "last_t": 39.266666666666666,
+    "status": "reached"
+  },
+  "11": {
+    "task": "5c0fc8da900b93b0",
+    "raw": 18,
+    "pairs": 17,
+    "no_match": 12,
+    "last_t": 9.8,
+    "status": "reached"
+  },
+  "12": {
+    "task": "3de4c3e76d86ba5f",
+    "raw": 45,
+    "pairs": 44,
+    "no_match": 14,
+    "last_t": 31.333333333333332,
+    "status": "reached"
+  },
+  "14": {
+    "task": "d7630428892c029a",
+    "raw": 72,
+    "pairs": 71,
+    "no_match": 1,
+    "last_t": 40.96666666666667,
+    "status": "reached"
+  },
+  "15": {
+    "task": "bbfb120b13a49faa",
+    "raw": 60,
+    "pairs": 59,
+    "no_match": 8,
+    "last_t": 38.13333333333333,
+    "status": "reached"
+  },
+  "16": {
+    "task": "8d54e92ad9dba9bc",
+    "raw": 62,
+    "pairs": 61,
+    "no_match": 8,
+    "last_t": 39.266666666666666,
+    "status": "reached"
+  },
+  "17": {
+    "task": "a15efb319369492c",
+    "raw": 55,
+    "pairs": 54,
+    "no_match": 13,
+    "last_t": 38.13333333333333,
+    "status": "reached"
+  },
+  "18": {
+    "task": "b27ec294d0cfb67b",
+    "raw": 53,
+    "pairs": 52,
+    "no_match": 6,
+    "last_t": 30.2,
+    "status": "reached"
+  },
+  "19": {
+    "task": "588d41a20044d53b",
+    "raw": 60,
+    "pairs": 59,
+    "no_match": 4,
+    "last_t": 35.86666666666667,
+    "status": "reached"
+  }
+}
