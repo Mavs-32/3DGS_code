@@ -4,7 +4,7 @@ out=Path(__file__).resolve().parent/'runs'
 verified=json.loads((out/'contact_check.json').read_text())
 rows=[]
 base=None
-for path in [out/k/f'OD_{s}.json' for k in 'ABC' for s in (12014,12015,12016)]:
+for path in [out/k/f'D_{s}.json' for k in 'ABC' for s in (12014,12015,12016)]:
     d=json.loads(path.read_text())
     if not base:base=d
     assert base['hashes']==d['hashes'] and np.allclose(d['route'],base['route'],rtol=0,atol=1e-12)

@@ -3,7 +3,26 @@ import numpy as np
 import torch
 from torch import nn
 from train import examples,unpack,ROOT
-from covariance import Noise,select
+
+
+# Historical offline baseline only. Navigation does not import this module.
+# Skip the current EKF innovation: a biased prior need not mean a bad image.
+def select(x):
+    return np.concatenate((x[...,:3],x[...,7:]),axis=-1)
+
+class Noise:
+    def __init__(self,path=ROOT/'noise.npz'):
+        with np.load(path,allow_pickle=False) as file:
+            self.p=dict(file)
+        self.fixed=self.p['fixed']
+
+    def __call__(self,x):
+        p=self.p
+        z=np.clip((select(x)-p['mean'])/p['sd'],-6,6)
+        for k in range(3):
+            z=z@p[f'w{k}'].T+p[f'b{k}']
+            if k<2:z=np.tanh(z)
+        return np.exp(np.clip(z+p['offset'],p['lo'],p['hi']))
 
 TRAIN=tuple(map(int,json.loads((ROOT/'counts.json').read_text())))
 assert len(TRAIN)==12 and not set(TRAIN)&{0,2,5}

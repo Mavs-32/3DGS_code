@@ -8,7 +8,7 @@ out=Path(__file__).resolve().parent/'runs'
 import walk
 mjstep=mujoco.mj_step
 results={}
-for path in sorted(out.glob('?/OD_*.json')):
+for path in sorted(out.glob('?/D_*.json')):
     d=json.loads(path.read_text())
     q=np.load(path.with_suffix('.npz'))['qpos']
     plant=Go2Plant(walk.hallmap(),walk.START)

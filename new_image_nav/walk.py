@@ -17,7 +17,7 @@ from go2_gs_image_nav.localization import PoseEstimate
 from go2_gs_image_nav.configuration import load_config,rig,intrinsics
 from go2_gs_image_nav.navigation_map import NavigationMap
 BASE=Path(live_sim.__file__).resolve().parents[1]
-CHECK=[REC/a for a in ('depth.py','recovery.py','noise.npz','gate.py','covariance.py')]+[BASE/a for a in ('control.py','navigator.py','gsnav/navigator.py','gsnav/sim_sensors.py','gsnav/quadruped.py','gsnav/live_sim.py','config/recommended_10_15.json')]
+CHECK=[REC/a for a in ('depth.py','recovery.py','gate.py','covariance.py')]+[BASE/a for a in ('control.py','navigator.py','gsnav/navigator.py','gsnav/sim_sensors.py','gsnav/quadruped.py','gsnav/live_sim.py','config/recommended_10_15.json')]
 def hashes():return {str(f.relative_to(REC)):hashlib.sha256(f.read_bytes()).hexdigest() for f in CHECK}
 START=(0.,0.,0.)
 GOAL=np.array([20.,0.])
@@ -56,7 +56,7 @@ class Hall:
         return SimpleNamespace(rgb=rgb,depth_m=Z,alpha=np.ones_like(Z),K=K,T_navigation_camera=T)
 
 def run(mode,seed):
-    method="OD"
+    method="D"
     ROOT=REC/'runs'/mode
     ROOT.mkdir(parents=True,exist_ok=True)
     cv2.setNumThreads(1)
@@ -84,7 +84,7 @@ def run(mode,seed):
     s.capture()
     init=PoseEstimate(pose(*START,z=cfg['camera']['body_height_m'])@s.scene.mount,0,0,0.,-1,0.)
     assert nav.apply_image_pose(s.frame,init)[1]
-    assert not tr.anchors and np.allclose(nav.route[-1],GOAL)
+    assert np.allclose(nav.route[-1],GOAL)
     s.status='running'
     def now():return round(s.step_index*s.control_period,6)
     ref=nav.reference
@@ -146,11 +146,11 @@ def run(mode,seed):
     evt=tr.events
     assert len(evt)==s.visual_counts['no_match']
     assert len(queries)==len(evt)+sum('inliers' in q for q in queries)
-    summary=dict(depth_mode=mode,method=method,seed=seed,elapsed=now(),status=s.status,reason=s.reason,
+    summary=dict(visual_noise='fixed',depth_mode=mode,method=method,seed=seed,elapsed=now(),status=s.status,reason=s.reason,
         reached=bool(s.status=='reached' and trace[-1]['remaining']<=nav.stopping_radius),
         radius=nav.stopping_radius,contact=contact,fallen=bool(s.plant.fallen),queries=len(queries),visual=s.visual_counts,
-        max_sift=max([q['sift'] for q in queries],default=0),pairs=len(tr.samples),
-        depth=dict(collections.Counter(e.get('reject','used' if e.get('fused') else 'pending') for e in evt)) if 'D' in method else {},
+        max_sift=max([q['sift'] for q in queries],default=0),
+        depth=dict(collections.Counter(e.get('reject','used' if e.get('fused') else 'pending') for e in evt)) if method == "D" else {},
         last=trace[-1],closest=min(trace,key=lambda r:r['remaining']),wall_s=time.monotonic()-tic)
     payload=dict(summary=summary,start=START,goal=GOAL.tolist(),route=nav.route.tolist(),trace=trace,queries=queries,events=evt,hashes=sha)
     np.savez_compressed(ROOT/(name+'.npz'),qpos=np.asarray(joints))

@@ -1,4 +1,4 @@
-"""Neural update gate. Inference only sees pose estimates, odometry and visual quality."""
+"""Relative motion for EKF checks and historical offline training features."""
 from pathlib import Path
 import math
 import numpy as np

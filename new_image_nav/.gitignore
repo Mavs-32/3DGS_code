@@ -1,3 +1,9 @@
 .runtime/
 runs/
 *.part
+.venv/
+__pycache__/
+runs_fixed/
+results_fixed/
+Go2-*.zip
+*.log

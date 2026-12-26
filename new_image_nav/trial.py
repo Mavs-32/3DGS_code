@@ -11,7 +11,8 @@ TASK=json.loads((ROOT/'task.json').read_text())
 WINDOWS={'normal':(None,None),'middle':(8.,18.),'end':(22.,None),'all':(0.,None)}
 def run(mode,method,condition):
     backend="straight"
-    assert method in ('G','O','D','OD','O3') and backend in ('temporal','straight')
+    if method not in ("G", "D"):
+        raise ValueError("Choose G (EKF) or D (EKF with depth)")
     out=ROOT/'runs'/f'scan_{mode}_{method}_{condition}.json'
     out.parent.mkdir(exist_ok=True)
     if out.exists():raise FileExistsError(out)
@@ -84,11 +85,11 @@ def run(mode,method,condition):
                 est,act=s.goal_distances
                 trace.append(dict(time=t(),xy=s.plant.xyyaw[:2].tolist(),estimated=tr.x[:2].tolist(),
                     error_cm=error(tr.x),goal_cm=100*act,perceived_cm=100*est,contact=bool(s.plant.contact)))
-            if s.step_index%300==0:print(t(),s.visual_counts,round(tr.scale,4),round(tr.turn,5),tr.events[-1:] ,flush=True)
+            if s.step_index%300==0:print(t(),s.visual_counts,tr.events[-1:] ,flush=True)
     except ValueError as exc:
         s.finish('failed',str(exc))
     est,actual=s.goal_distances
-    summary=dict(depth_mode=mode,backend=backend,method=method,condition=condition,window=[lo,hi],
+    summary=dict(visual_noise='fixed',depth_mode=mode,backend=backend,method=method,condition=condition,window=[lo,hi],
         status=s.status,reason=s.reason,success=bool(s.status=='reached' and actual<=nav.stopping_radius),
         elapsed=t(),goal_cm=100*actual,estimated_cm=None if est is None else 100*est,
         contact=bool(s.plant.contact),fallen=bool(s.plant.fallen),visual=s.visual_counts,
