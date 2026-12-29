@@ -10,9 +10,18 @@ OFFSET=-.30
 SPACING=.80
 
 class Rear:
-    def __init__(self,scene,cfg,stress,seed):
+    def __init__(self,scene,cfg,stress,seed,*,side_m=None,size=None):
         self.scene=scene
-        self.sensor=FieldSensors(scene.K,cfg['gsnav']['sim2real'],seed+210000)
+        self.side=SIDE if side_m is None else side_m
+        self.size=size or scene.size
+        K=np.array(scene.K,dtype=float,copy=True)
+        if self.size!=scene.size:
+            # Fixed horizontal field of view, square pixels, pixel-center convention.
+            scale=self.size[0]/scene.size[0]
+            K[:2]*=scale
+            K[:2,2]+=(scale-1)/2
+            K[1,2]+=(self.size[1]-scene.size[1]*scale)/2
+        self.sensor=FieldSensors(K,cfg['gsnav']['sim2real'],seed+210000)
         self.sensor.reset((0,0,0))
         self.mount=pose(0,0,np.pi,z=0.)@xyzrpy([.26,0,.1,-np.pi/2-np.deg2rad(22),0,-np.pi/2])
         self.cards=[]
@@ -33,7 +42,7 @@ class Rear:
         down=along
         card=np.full((300,300),255,np.uint8)
         card[50:250,50:250]=cv2.aruco.generateImageMarker(DICT,i,200)
-        quad=np.array([c+.75*SIDE*(a*right+b*down) for a,b in ((-1,-1),(1,-1),(1,1),(-1,1))])
+        quad=np.array([c+.75*self.side*(a*right+b*down) for a,b in ((-1,-1),(1,-1),(1,1),(-1,1))])
         self.cards.append((quad,card))
     def __call__(self,view,K):
         T=view.T_navigation_camera
@@ -56,7 +65,7 @@ class Rear:
     def frame(self,plant,odom):
         K=self.sensor.K
         T=plant.transform
-        view=self.scene.render(T@self.mount,K,*self.scene.size)
+        view=self.scene.render(T@self.mount,K,*self.size)
         self(view,K)
         rgb,z,valid,_=self.sensor.observe(view,T,plant.xyyaw,.2)
         # Common-mode Z perturbation per frame, cannot average it away across pixels.

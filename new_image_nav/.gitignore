@@ -7,3 +7,8 @@ runs_fixed/
 results_fixed/
 Go2-*.zip
 *.log
+initial_office/go2_gs_image_nav/
+blank_gs/uniform_corridor.ply
+blank_gs/navigation.npz
+demo_runs/*
+*.mp4

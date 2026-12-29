@@ -2,6 +2,12 @@
 
 这里保存独立的 MuJoCo 仿真实验。视觉定位成功时，EKF 使用固定的视觉观测协方差 R，增益仍随先验不确定性变化。定位无需加载神经网络权重。匹配失败时，直接用原始里程计增量预测，并尝试把实时深度与估计位姿下的地图深度做点到平面 ICP 配准。默认选择 **C，按可观测方向纠偏**。原仓库的 FOCI 网页演示保持独立。
 
+## 演示与数据
+
+- [四段演示视频](../demo/) 和 [运行命令](录屏命令.md)。从 [demo.py](demo.py) 选择场景、控制方式和定位模式。
+- [办公室外走廊](initial_office/comparison.png) 与 [无纹理 3DGS 走廊](blank_gs/README.md)。无纹理场景用脚本生成，免传大型扫描。
+- [地标尺寸与后视分辨率实验表](tag-size/tag-size.png) 和 [CSV](tag-size/tag-size.csv)。20 米实验用独立合成场景，参数见 [tag_options.py](tag_options.py)。
+
 ## 从哪里看改动
 
 - **定位与恢复**。从 [covariance.py](covariance.py) 的 `CovTracker` 看视觉与里程计的融合，再看 [recovery.py](recovery.py) 如何调用 [depth.py](depth.py) 进行深度纠偏。保留的 `noise.npz` 和训练脚本仅供复现旧实验。

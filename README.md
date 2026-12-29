@@ -2,6 +2,8 @@
 
 ## Go2 图像导航改进
 
+[四段演示视频](demo/) · [仿真与录屏命令](new_image_nav/录屏命令.md) · [地标尺寸实验表](new_image_nav/tag-size/tag-size.png)
+
 **小组同学请从 [new_image_nav](new_image_nav/) 开始。** 这里集中存放基于 [jmxaaa/Image_nav](https://github.com/jmxaaa/Image_nav) 的定位改进、仿真实验和测试。上游代码由安装脚本按固定提交获取。
 
 | 想看什么 | 代码与说明 |
@@ -11,11 +13,11 @@
 | 走廊里怎样边走边放地标 | [动态贴标实验说明](new_image_nav/ONLINE_TAGS.md) · [后视 RGB-D 检测](new_image_nav/rear.py) · [滑动窗口优化](new_image_nav/window.py) |
 | 想复现实验 | [安装与运行](new_image_nav/README.md) · [无标记走廊](new_image_nav/walk.py) · [贴标对照](new_image_nav/trial_tags.py) · [原扫描场景](new_image_nav/trial.py) |
 
-当前定位流程无需加载视觉不确定性网络。动态贴标是独立的合成走廊实验，运行时才放置地标。下方 FOCI 网页演示和图像导航实验分别启动。
+当前定位流程无需加载视觉不确定性网络。走廊实验可在运行中贴标，支持调整地标大小和后视相机分辨率。下方 FOCI 网页演示和图像导航实验分别启动。
 
 ## FOCI 交互仿真
 
-本仓库保存交互前端、FOCI 的 Mac 适配规划器、3DGS 场景导入与障碍投影、动态重规划逻辑，以及 Go2 的 MuJoCo 仿真依赖。示例场景 65 提供经过降采样的 3DGS 预览、规划障碍输入和一条预计算路线；不含原始完整扫描、视频或 Python 虚拟环境。
+本仓库保存交互前端、FOCI 的 Mac 适配规划器、3DGS 场景导入与障碍投影、动态重规划逻辑，以及 Go2 的 MuJoCo 仿真依赖。示例场景 65 提供经过降采样的 3DGS 预览、规划障碍输入和一条预计算路线；不含原始完整扫描和 Python 虚拟环境。
 
 ## 目录
 

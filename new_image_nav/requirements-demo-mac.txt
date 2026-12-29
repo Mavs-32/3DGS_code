@@ -1,0 +1,10 @@
+torch==2.15.0
+numpy==2.5.5
+scipy==1.18.1
+opencv-python-headless==5.1.0.95
+mujoco==4.0.1
+Pillow==13.0.0
+jaxtyping==0.3.11
+rich==15.0.0
+packaging==26.3
+mpsplat @ git+https://github.com/zacsmms/mpsplat.git@5a6bf1b05f67b055135734db10134ae1caabdab1
